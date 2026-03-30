@@ -19,17 +19,8 @@ Whispr is a modern, mood-aware digital diary app built with the MERN stack. It a
 - Database: MongoDB
 - Image Storage - CLoudinary
 - Authentication: JWT, Cookies
-- AI Integration: GeminiAI API (chatbot + smart insights)
 - Deployment: Render
-  
-🧠 Folder Structure
 
-/client → Frontend (React)
-/server → Backend (Express)
-/models → Mongoose schemas
-/routes → API routes
-/config → Utility functions (e.g. JWT token handling)
-/chatbot → AI Assistant (OpenAI integration)
 
 Frontend
 cd client
