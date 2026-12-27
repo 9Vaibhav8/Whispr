@@ -27,11 +27,20 @@ export async function sendMail({ key, to, text }, request = fetch, pause = wait)
         if (!id) throw new Error('Missing provider ID');
         return id;
       }
+      const details = await response.json().catch(() => null);
+      const reason = String(details?.message || '');
+      const hint = /your own email|testing emails/i.test(reason) ? 'Check that the recipient matches the Resend account email.' :
+        /domain/i.test(reason) ? 'Check the sender domain or use onboarding@resend.dev for self-testing.' :
+        /api key/i.test(reason) ? 'Check RESEND_API_KEY and its sending permissions.' :
+        'Inspect the POST /emails response in Resend Logs.';
+      console.error('Resend HTTP', response.status, hint);
       if (response.status !== 429 && response.status < 500) throw new Error('Request rejected');
       const seconds = Number(response.headers.get('retry-after'));
       if (seconds > 60) throw new Error('Retry later');
       if (seconds > 0) delay = Math.max(delay, seconds * 1000);
     } catch (error) {
+      if (error.name === 'TimeoutError' || error instanceof TypeError)
+        console.error('Resend connection error:', error.cause?.code || error.name);
       if (!(error instanceof TypeError) && error.name !== 'TimeoutError') throw error;
     }
     if (attempt < 2) await pause(delay);
@@ -39,12 +48,12 @@ export async function sendMail({ key, to, text }, request = fetch, pause = wait)
   throw new Error('Retry limit reached');
 }
 
-export async function remind({ ids, users = User, diary = Diary, send, now = new Date(), pause = wait }) {
+export async function remind({ ids, users = User, diary = Diary, send, now = new Date(), pause = wait, retryFailed = false }) {
   const { day, range } = indiaDay(now);
   const totals = { checked: 0, eligible: 0, accepted: 0, failed: 0, skipped: 0 };
   for (const id of new Set(ids)) {
     totals.checked++;
-    const filter = { _id: id, reminderEnabled: true, reminderDay: { $ne: day } };
+    const filter = { _id: id, reminderEnabled: true, ...(retryFailed ? { reminderDay: day, reminderStatus: 'failed' } : { reminderDay: { $ne: day } }) };
     if (!await users.exists(filter) || await diary.exists({ user: id, date: range })) {
       totals.skipped++;
       continue;
@@ -65,7 +74,10 @@ export async function remind({ ids, users = User, diary = Diary, send, now = new
         text: 'Hi ' + name + ',\n\nTake a moment to reflect on your day in Whispr.\nhttps://whispr-frontend-u1do.onrender.com\n\nTo unsubscribe, turn off email reminders on the Chronicles cover.'
       });
       totals.accepted++;
-    } catch { totals.failed++; }
+    } catch (error) {
+      totals.failed++;
+      console.error('Reminder failed:', ['Request rejected','Missing provider ID','Retry later','Retry limit reached'].includes(error.message) ? error.message : error.name);
+    }
     await users.updateOne({ _id: id, reminderDay: day }, { $set: messageId ?
       { reminderStatus: 'accepted', reminderMessageId: messageId } : { reminderStatus: 'failed' } });
     await pause(600);
@@ -83,7 +95,7 @@ async function main() {
   await mongoose.connect(REMINDER_MONGO_URI, { autoIndex: false, autoCreate: false });
   try {
     const start = performance.now();
-    const result = await remind({ ids, send: live ? sendMail : undefined });
+    const result = await remind({ ids, retryFailed: process.argv.includes('--retry-failed'), send: live ? sendMail : undefined });
     console.log(live ? 'Live' : 'Dry run', result, 'elapsedMs', Math.round(performance.now()-start));
     if (result.failed) process.exitCode = 1;
   } finally { await mongoose.disconnect(); }
