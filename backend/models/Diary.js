@@ -16,5 +16,7 @@ const diarySchema = new mongoose.Schema({
   
 }, { timestamps: true });
 
+diarySchema.index({ user: 1, date: -1, _id: -1 });
+
 const Diary = mongoose.model('Diary', diarySchema);
 export default Diary;

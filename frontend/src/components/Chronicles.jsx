@@ -5,6 +5,7 @@ import { BookOpen, Calendar, FileText, AlertCircle, Sparkles, Trash2, Edit, X, S
 
 const DiaryChronicles = () => {
   const [entries, setEntries] = useState([]); 
+  const [cursor, setCursor] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState(null);
@@ -32,13 +33,16 @@ const DiaryChronicles = () => {
     };
   }, [isImageModalOpen]);
 
-  const fetchDiaryEntries = async () => {
+  const fetchDiaryEntries = async (before) => {
     try {
       setLoading(true);
       const { data } = await axios.get('https://whispr-backend-cgh7.onrender.com/api/diary', {
+        params: { limit: 20, before },
         withCredentials: true,
       });
-      setEntries(data);
+      const page = Array.isArray(data) ? data : data.entries;
+      setEntries(prev => before ? [...prev, ...page] : page);
+      setCursor(data.next || null);
       setError(null);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to fetch entries');
@@ -380,7 +384,7 @@ const DiaryChronicles = () => {
             </div>
             
             <div className = " text-2xl font-bold mb-3  px-1 py-1 bg-gradient-to-r from-cyan-400 via-purple-400 to-pink-400 bg-clip-text text-transparent drop-shadow-[0_0_30px_rgba(168,85,247,0.8)] hover:scale-105 transition-transform duration-300">
-              {Array.isArray(entries) ? entries.length : 0} Chronicles
+              {Array.isArray(entries) ? entries.length : 0}{cursor ? "+" : ""} Chronicles
             </div>
             
             {/* Decorative ornament */}
@@ -472,6 +476,7 @@ const DiaryChronicles = () => {
                 </h1>
               </div>
               
+              {error && <p role="alert" className="text-white">{error}</p>}
               {Array.isArray(entries) && entries.length > 0 ? (
                 <div className="space-y-3 relative z-20">
                   {entries.map((entry, index) => (
@@ -508,6 +513,10 @@ const DiaryChronicles = () => {
                     No entries yet. Start writing your cosmic story!
                   </p>
                 </div>
+              )}
+              {cursor && (
+                <button type="button" className="relative z-20 my-4 rounded-lg bg-purple-800 px-4 py-2 text-white"
+                  onClick={() => fetchDiaryEntries(cursor)}>Load older entries</button>
               )}
             </div>
           </div>

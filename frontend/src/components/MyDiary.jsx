@@ -1,3 +1,4 @@
+import { uploadImages } from './uploadImages.mjs';
 import { useState } from 'react';
 import axios from 'axios';
 import {  PenLine, Save, FileText,Image, Upload, X, Trash2,  BookOpen , ZoomIn } from 'lucide-react';
@@ -172,7 +173,7 @@ const openBook = () => {
   
 
   const handleFileInputChange = (e) => {
-    if (e.target.files[0]) {
+    if (!isSaving && e.target.files[0]) {
       const file = e.target.files[0];
       
       // Validate file size (e.g., 5MB limit)
@@ -183,59 +184,27 @@ const openBook = () => {
       
       // Create preview and store file for upload
       const previewImage = {
-        id: Date.now(),
+        id: crypto.randomUUID(),
         url: URL.createObjectURL(file),
         name: file.name,
         size: file.size,
-        file: file,
-        isUploading: true
+        file
       };
       
       setImages(prev => [...prev, previewImage]);
       setShowImageUpload(false);
       setError(null);
       
-      // Start upload immediately
-      uploadImageToServer(file)
-        .then(uploadedImage => {
-          setImages(prev => prev.map(img => 
-            img.id === previewImage.id 
-              ? { ...uploadedImage, id: img.id } 
-              : img
-          ));
-        })
-        .catch(() => {
-          setImages(prev => prev.filter(img => img.id !== previewImage.id));
-          setError('Failed to upload image');
-        });
+      e.target.value = '';
     }
   };
 
-  const handleImageDelete = async (imageId) => {
-    const imageToDelete = images.find(img => img.id === imageId);
-    if (!imageToDelete) return;
-
-    try {
-      // If image was already uploaded to server, you might want to delete it there too
-      if (imageToDelete.publicId) {
-        await axios.delete(`https://whispr-backend-cgh7.onrender.com/api/images/${imageToDelete.publicId}`, {
-          withCredentials: true
-        });
-      }
-      
-      // Clean up object URL if it exists
-      if (imageToDelete.url && imageToDelete.url.startsWith('blob:')) {
-        URL.revokeObjectURL(imageToDelete.url);
-      }
-      
-      setImages(prev => prev.filter(img => img.id !== imageId));
-      if (selectedImage?.id === imageId) {
-        setSelectedImage(null);
-      }
-    } catch (err) {
-      console.error('Error deleting image:', err);
-      setError('Failed to delete image');
-    }
+  const handleImageDelete = (imageId) => {
+    if (isSaving) return;
+    const image = images.find(item => item.id === imageId);
+    if (image?.url.startsWith('blob:')) URL.revokeObjectURL(image.url);
+    setImages(prev => prev.filter(item => item.id !== imageId));
+    if (selectedImage?.id === imageId) setSelectedImage(null);
   };
 
   const handleSave = async () => {
@@ -249,21 +218,14 @@ const openBook = () => {
 
   try {
     // 1. Upload all images first
-    const uploadedImages = [];
-    for (const image of images) {
-      // Only upload if it hasn't been uploaded yet (no publicId)
-      if (!image.publicId && image.file) {
-        const uploadedImage = await uploadImageToServer(image.file);
-        uploadedImages.push(uploadedImage);
-      } else if (image.publicId) {
-        // Already uploaded, use existing data
-        uploadedImages.push({
-          url: image.url,
-          publicId: image.publicId,
-          uploadedBy: image.uploadedBy
-        });
-      }
-    }
+    const uploadedImages = await uploadImages(images, async file => {
+      const uploaded = await uploadImageToServer(file);
+      setImages(prev => prev.map(item => item.file === file
+        ? { ...item, ...uploaded, file: undefined } : item));
+      const preview = images.find(item => item.file === file);
+      if (preview?.url.startsWith('blob:')) URL.revokeObjectURL(preview.url);
+      return uploaded;
+    });
 
     // 2. Create diary entry with all images
     const response = await axios.post('https://whispr-backend-cgh7.onrender.com/api/diary', {
