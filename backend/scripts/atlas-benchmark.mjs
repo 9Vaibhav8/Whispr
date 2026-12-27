@@ -59,6 +59,8 @@ async function measure(collection, indexed) {
     sampleKeysExamined: plan.totalKeysExamined } };
 }
 
+let stage = 'configuration';
+class SetupError extends Error {}
 async function main() {
   if (!cleanup && !args.includes('--run')) {
     const counts = new Map(users.map(u => [String(u._id), 0]));
@@ -68,8 +70,11 @@ async function main() {
     console.log('Offline preview only:', users.length, 'users,', size, 'entries. No database changes.');
     return;
   }
-  const uri = process.env.WHISPR_BENCH_URI;
-  if (!uri || !uri.startsWith('mongodb+srv://')) throw new Error('Set WHISPR_BENCH_URI to a dedicated Atlas SRV URI');
+  const uri = process.env.WHISPR_BENCH_URI?.trim();
+  if (!uri) throw new SetupError('WHISPR_BENCH_URI is missing or empty. From backend, use node --env-file=.env scripts/atlas-benchmark.mjs 1000 --run');
+  if (!uri.startsWith('mongodb+srv://')) throw new SetupError('WHISPR_BENCH_URI must start with mongodb+srv://');
+  if (/[<>]/.test(uri)) throw new SetupError('Replace Atlas placeholders and URL-encode special characters in credentials.');
+  stage = 'parsing Atlas URI';
   const client = new MongoClient(uri, { serverSelectionTimeoutMS: 12000 });
   const db = client.db('whispr_benchmark');
   const names = ['users_', 'diaries_'].map(prefix => prefix + run);
@@ -79,18 +84,24 @@ async function main() {
     for (const name of list) await db.collection(name).drop();
   }
   try {
+    stage = 'connecting to Atlas';
     await client.connect();
+    stage = cleanup ? 'cleanup' : 'creating collections';
     if (cleanup) return await remove(names);
     const people = await db.createCollection(names[0]);
     created.push(names[0]);
     const diaries = await db.createCollection(names[1]);
     created.push(names[1]);
+    stage = 'seeding';
     await people.insertMany(users);
     for (let n = 0; n < size; n += 1000) await diaries.insertMany(batch(n));
     assert.equal(await diaries.countDocuments(), size);
     console.log('Seeded', users.length, 'users and', size, 'entries');
+    stage = 'baseline query';
     const before = await measure(diaries, false);
+    stage = 'creating index';
     await diaries.createIndex({ user: 1, date: -1, _id: -1 });
+    stage = 'indexed query';
     const after = await measure(diaries, true);
     assert.deepEqual(before.ids, after.ids);
     console.table({ original: before.stats, indexedRange: after.stats });
@@ -104,6 +115,11 @@ async function main() {
   }
 }
 main().catch(err => {
-  console.error('Benchmark failed:', err.name, err.code || '', 'Check arguments, WHISPR_BENCH_URI, network access and permissions.');
+  const hint = err instanceof SetupError ? err.message :
+    err.code === 18 || err.code === 8000 ? 'Check Atlas database user and password encoding.' :
+    err.code === 13 ? 'Check readWrite access on whispr_benchmark.' :
+    stage === 'connecting to Atlas' ? 'Check cluster address, DNS, Atlas IP access list and cluster status.' :
+    'Check the step above and database permissions.';
+  console.error('Benchmark failed during', stage, err.name, err.code || '', hint);
   process.exitCode = 1;
 });
