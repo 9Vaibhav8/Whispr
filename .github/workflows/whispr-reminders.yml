@@ -1,0 +1,52 @@
+name: Whispr daily reminders
+
+on:
+  schedule:
+    - cron: '30 14 * * *' # 20:00 India time
+  workflow_dispatch: {} # Always a preview, even when scheduled delivery is enabled.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: whispr-daily-reminders
+  cancel-in-progress: false
+
+jobs:
+  reminders:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node --test scripts/reminders.test.mjs
+      - name: Preview eligible accounts
+        env:
+          REMINDER_MONGO_URI: ${{ secrets.REMINDER_MONGO_URI }}
+          REMINDER_USER_IDS: ${{ secrets.REMINDER_USER_IDS }}
+        run: |
+          set -eu
+          : "${REMINDER_MONGO_URI:?Missing REMINDER_MONGO_URI secret}"
+          : "${REMINDER_USER_IDS:?Missing REMINDER_USER_IDS secret}"
+          node scripts/reminders.mjs
+      - name: Send scheduled reminders
+        if: github.event_name == 'schedule' && vars.WHISPR_REMINDERS_ENABLED == 'true'
+        env:
+          REMINDER_MONGO_URI: ${{ secrets.REMINDER_MONGO_URI }}
+          REMINDER_USER_IDS: ${{ secrets.REMINDER_USER_IDS }}
+          REMINDER_FROM: ${{ secrets.REMINDER_FROM }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: |
+          set -eu
+          : "${REMINDER_FROM:?Missing REMINDER_FROM secret}"
+          : "${RESEND_API_KEY:?Missing RESEND_API_KEY secret}"
+          node scripts/reminders.mjs --send
