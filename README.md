@@ -4,6 +4,21 @@
 
 Whispr is a digital diary for writing about your day, attaching photos and tracking your mood. Pick a date on the calendar to revisit an entry, browse older entries in Chronicles, or ask the Gemini chatbot for a reflection prompt.
 
+## System architecture
+
+The React app calls Express for interactive requests. GitHub Actions runs the reminder script independently of the web server, so users can close the app and still receive reminders.
+
+```mermaid
+flowchart TD
+    UI["React · Vite"] -->|HTTPS| API["Node.js · Express"]
+    API -->|Users and entries| DB[("MongoDB Atlas")]
+    API -->|Photo uploads| Media["Cloudinary"]
+    API -->|Chat prompts| AI["Gemini API"]
+    Jobs["GitHub Actions"] --> Worker["Reminder script"]
+    Worker -->|Activity and send status| DB
+    Worker -->|Email requests| Mail["Resend"]
+```
+
 ## How it works
 
 - **Diary access.** Express verifies a JWT from an HttpOnly cookie. Diary queries use the signed-in user's ID, and updates and deletions check ownership.
@@ -11,6 +26,37 @@ Whispr is a digital diary for writing about your day, attaching photos and track
 - **Chronicles.** The first page contains up to 20 entries. The date and ID of the last entry form a cursor so entries with identical timestamps have a stable order.
 - **Photos.** Cloudinary stores the images. MongoDB stores their URLs and public IDs alongside each entry.
 - **Reminders.** Users can opt in through Chronicles. A daily GitHub Actions job checks approved accounts and skips anyone who already wrote that day.
+
+### Diary data model
+
+Each entry references its author and embeds photo metadata. Cloudinary holds the image files. The diagram shows selected fields from the [User](backend/models/User.js) and [Diary](backend/models/Diary.js) schemas.
+
+```mermaid
+erDiagram
+    USER ||--o{ DIARY : writes
+    DIARY ||--o{ IMAGE_METADATA : embeds
+    USER ||--o{ IMAGE_METADATA : uploads
+    USER {
+        ObjectId _id PK
+        string email UK
+        boolean reminderEnabled
+        string reminderDay
+        string reminderStatus
+    }
+    DIARY {
+        ObjectId _id PK
+        ObjectId user FK
+        string title
+        string content
+        string mood
+        date date
+    }
+    IMAGE_METADATA {
+        string url
+        string publicId
+        ObjectId uploadedBy FK
+    }
+```
 
 ## Benchmarks
 
@@ -64,6 +110,25 @@ npm run dev
 ## Daily reminders
 
 The [reminder script](backend/scripts/reminders.mjs) checks activity using India time. It records a daily claim to prevent duplicate sends and retries temporary failures with backoff.
+
+### Reminder workflow
+
+```mermaid
+flowchart TD
+    Start["GitHub Actions"] --> Preview["Preview eligible accounts"]
+    Preview --> Live{"Scheduled run and sending enabled?"}
+    Live -->|No| Stop["End after preview"]
+    Live -->|Yes| Check{"Approved, opted in and no entry today?"}
+    Check -->|No| Skip["Skip account"]
+    Check -->|Yes| Claim{"Atomic daily claim succeeded?"}
+    Claim -->|No| Skip
+    Claim -->|Yes| Send["Send via Resend with a daily idempotency key"]
+    Send --> Result{"Accepted after any retries?"}
+    Result -->|Yes| Record["Save acceptance and message ID"]
+    Result -->|No| Fail["Record failure"]
+```
+
+The live job checks each account again after the preview. The atomic claim prevents overlapping runs from sending twice. Resend acceptance confirms submission. Delivery is tracked separately.
 
 | GitHub Actions setting | Purpose |
 | --- | --- |
