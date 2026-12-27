@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
-import { remind } from './reminders.mjs';
 import { uploadImages } from '../../frontend/src/components/uploadImages.mjs';
 import { getDiaryEntries, entrybyDate } from '../controllers/diaryController.js';
 import Diary from '../models/Diary.js';
@@ -26,19 +25,6 @@ test('failed batch stops subsequent uploads', async () => {
     throw new Error('offline');
   }));
   assert.equal(calls, 3);
-});
-test('reminders skip duplicate, missing and active users and count failures', async () => {
-  const args = { ids: ['a','b','c','d','d'], now: new Date('2026-01-01'),
-    users: { findById: id => id === 'a' ? null : { email: id, username: 'Test' } },
-    diary: { exists: q => q.user === 'b' } };
-  assert.deepEqual(await remind(args), { eligible: 2, accepted: 0, failed: 0 });
-  const keys = [];
-  const result = await remind({ ...args, send: async msg => {
-    keys.push(msg.key);
-    if (msg.to === 'c') throw new Error('offline');
-  } });
-  assert.deepEqual(keys, ['journal-2026-01-01-c','journal-2026-01-01-d']);
-  assert.deepEqual(result, { eligible: 2, accepted: 1, failed: 1 });
 });
 test('page boundaries use owner, date and ID and reject invalid cursors', async t => {
   const id = 'a'.repeat(24);

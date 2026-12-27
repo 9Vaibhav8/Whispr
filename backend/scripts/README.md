@@ -10,8 +10,32 @@ Deploy the backend first. Verify the user/date/_id index exists in MongoDB, espe
 
 Photos upload on Save in groups of up to three. Successful upload references are retained for retry while the form stays open. Abandoning a partially saved form can still leave orphaned media.
 
-## Optional daily email job
+## Daily reminder pilot
 
-No schedule is installed. Use a separate scheduler with the backend working directory. For example, run `node scripts/reminders.mjs` at 14:30 UTC (20:00 India time) using cron expression `30 14 * * *`. This previews counts only. Supply REMINDER_MONGO_URI and REMINDER_USER_IDS (comma-separated lowercase MongoDB IDs of verified recipients who explicitly opted in). The day boundary is midnight UTC, consistent with the calendar API.
+Run `node --test scripts/*.test.mjs` from backend. Tests stub all external services.
+Deploy backend and frontend together. Set REMINDER_USER_IDS on both backend and cron
+to the same comma-separated Atlas user IDs after manually confirming mailbox ownership.
+Start with your own test account. Removing an ID stops future sends. Recheck ownership
+if an email address changes. Approved users must also check the box on the Chronicles
+cover. A PUT to /api/reminders changes only the signed-in user's preference. The default
+is off. Users can turn it off even after removal from the pilot.
 
-Live delivery requires the --send flag, RESEND_API_KEY and REMINDER_FROM (a verified sender with a monitored reply inbox). Keep secrets in the scheduler environment. Review the allowlist and process STOP replies before each run. Start with your own verified test account. The job skips accounts with an entry today, sends no journal content, and uses a per-account daily idempotency key. Failed requests produce a nonzero exit status. Check the provider logs before retrying.
+Set REMINDER_MONGO_URI on the worker to the same application database, not the
+benchmark database. Preview locally with Node 22 from backend using
+`node --env-file=.env scripts/reminders.mjs`. The preview makes no writes and sends
+no email. Keep secrets out of git. Use the optional render-reminders.yaml Blueprint
+only when ready to provision a separate cron service. It starts in preview mode.
+Check the selected branch before deployment. Alternatively, configure an existing
+scheduler with the same UTC schedule and command.
+
+For live use, set RESEND_API_KEY and REMINDER_FROM (verified sender) on the worker
+and add --send to its command. Triggering the live command manually sends immediately.
+The scheduled time is 14:30 UTC (20:00 India). Activity is evaluated using the India
+calendar day. The legacy diary calendar API still filters dates in UTC.
+
+The worker claims each eligible user once per India day before sending. It retries
+transient failures twice using the same provider key. A crash or exhausted retries
+can leave a pending or failed claim until the next day. Check Resend before intervening.
+The latest reminderDay, reminderStatus and provider message ID are stored on the user.
+Accepted means provider acceptance only. Inbox delivery and bounces require provider
+logs. Summary counts exclude retries. No diary text is sent to the provider.

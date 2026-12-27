@@ -1,0 +1,16 @@
+services:
+  - type: cron
+    name: whispr-reminder-preview
+    runtime: node
+    branch: feature/whispr-diary-improvements
+    rootDir: backend
+    schedule: "30 14 * * *"
+    buildCommand: npm ci
+    startCommand: node scripts/reminders.mjs
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: REMINDER_MONGO_URI
+        sync: false
+      - key: REMINDER_USER_IDS
+        sync: false

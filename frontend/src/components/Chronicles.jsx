@@ -1,3 +1,4 @@
+import ReminderPreference from './ReminderPreference';
 import { useState, useEffect } from 'react';
 import Navbar from './Navbar';
 import axios from 'axios';
@@ -429,8 +430,9 @@ const DiaryChronicles = () => {
         </div>
       </div>
     </div>
+    <ReminderPreference />
   </div>
-  
+
   {/* Bottom glow */}
   <div className="absolute bottom-0 left-0 right-0 h-32 bg-gradient-to-t from-purple-900/30 to-transparent"></div>
 </div>
