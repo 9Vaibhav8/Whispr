@@ -1,8 +1,30 @@
 # Whispr
 
-[Open Whispr](https://whispr-frontend-u1do.onrender.com) · [Reminder workflow](.github/workflows/whispr-reminders.yml) · [Benchmarks](#benchmarks)
+A digital diary for writing about your day, tracking your mood and revisiting memories by date.
 
-Whispr is a digital diary for writing about your day, attaching photos and tracking your mood. Pick a date on the calendar to revisit an entry, browse older entries in Chronicles, or ask the Gemini chatbot for a reflection prompt.
+**[Open Whispr](https://whispr-frontend-u1do.onrender.com)** · [Benchmarks](#benchmarks) · [Architecture](#system-architecture) · [Setup](#development-setup)
+
+![React](https://img.shields.io/badge/React-20232a?logo=react) ![Node.js](https://img.shields.io/badge/Node.js-346a39?logo=nodedotjs&logoColor=white) ![Express](https://img.shields.io/badge/Express-333333?logo=express) ![MongoDB](https://img.shields.io/badge/MongoDB-116149?logo=mongodb&logoColor=white) ![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2357ac?logo=githubactions&logoColor=white)
+
+[![Whispr homepage with Calendar, Inkwell and Chronicles navigation](docs/whispr-home.jpg)](https://whispr-frontend-u1do.onrender.com)
+
+## Features
+
+- Write and edit entries in Inkwell, attach photos and record your mood.
+- Find a specific day on the calendar or browse older entries in Chronicles.
+- Ask the Gemini chatbot for a writing prompt when you need a starting point.
+- Opt in to evening email reminders on approved accounts.
+
+## Benchmarks
+
+| Synthetic test | Before | After | Reduction |
+| --- | ---: | ---: | ---: |
+| Mean date lookup time on Atlas across 100,000 entries | 139.61 ms | 57.99 ms | **58%** |
+| Initial JSON payload for a diary with 100 entries | 58,691 bytes | 10,571 bytes | **82%** |
+
+**Date lookup.** An indexed UTC date range replaced per-document string formatting. The measurement includes the round trip to Atlas and excludes HTTP processing.
+
+**Pagination.** Chronicles requests 20 entries initially. The test used simulated database results and verified that all five pages returned the original 100 entries in order. The reduction applies to the first response only.
 
 ## System architecture
 
@@ -19,13 +41,7 @@ flowchart TD
     Worker -->|Email requests| Mail["Resend"]
 ```
 
-## How it works
-
-- **Diary access.** Express verifies a JWT from an HttpOnly cookie. Diary queries use the signed-in user's ID, and updates and deletions check ownership.
-- **Calendar search.** A compound MongoDB index on user, date and document ID supports date-range queries and newest-first browsing.
-- **Chronicles.** The first page contains up to 20 entries. The date and ID of the last entry form a cursor so entries with identical timestamps have a stable order.
-- **Photos.** Cloudinary stores the images. MongoDB stores their URLs and public IDs alongside each entry.
-- **Reminders.** Users can opt in through Chronicles. A daily GitHub Actions job checks approved accounts and skips anyone who already wrote that day.
+Express verifies the JWT in an HttpOnly cookie and checks ownership before edits and deletions. MongoDB indexes entries by user, date and document ID. The last two fields form the pagination cursor, keeping entries with identical dates in a consistent order.
 
 ### Diary data model
 
@@ -58,20 +74,31 @@ erDiagram
     }
 ```
 
-## Benchmarks
+## Daily reminders
 
-These measurements come from synthetic datasets. They measure different parts of the application.
+The [GitHub Actions workflow](.github/workflows/whispr-reminders.yml) runs at **8 PM IST** (14:30 UTC). Manual runs and pushes that change the [reminder script](backend/scripts/reminders.mjs) on `main` only preview eligibility.
 
-| Measurement | Before | After | Reduction |
-| --- | ---: | ---: | ---: |
-| Mean date lookup time on Atlas, 100,000 entries | 139.61 ms | 57.99 ms | 58% |
-| Initial JSON size, 100 entries available | 58,691 bytes | 10,571 bytes | 82% |
+```mermaid
+flowchart TD
+    Start["GitHub Actions"] --> Preview["Preview eligible accounts"]
+    Preview --> Live{"Scheduled run and sending enabled?"}
+    Live -->|No| Stop["End after preview"]
+    Live -->|Yes| Check{"Approved, opted in and no entry today?"}
+    Check -->|No| Skip["Skip account"]
+    Check -->|Yes| Claim{"Atomic daily claim succeeded?"}
+    Claim -->|No| Skip
+    Claim -->|Yes| Send["Send via Resend with a daily idempotency key"]
+    Send --> Result{"Accepted after any retries?"}
+    Result -->|Yes| Record["Save acceptance and message ID"]
+    Result -->|No| Fail["Record failure"]
+```
 
-The date lookup switched from formatting dates as strings to querying an indexed UTC date range. Timing includes the client round trip to Atlas and excludes the HTTP route.
-
-The payload test compared all 100 entries with the first 20 using simulated database results. It verified that fetching all five pages returned the same entries in order. The reduction applies only to the initial response.
+The script claims each account once per day and retries temporary failures with backoff. Check Resend for delivery status after acceptance.
 
 ## Development setup
+
+<details>
+<summary>Run the backend and frontend locally</summary>
 
 Use Node.js 22, npm, a development MongoDB database, Cloudinary credentials and a Gemini API key.
 
@@ -107,28 +134,10 @@ npm run dev
 2. Set the CORS origin in [server.js](backend/server.js) to the exact Vite origin, typically `http://localhost:5173`.
 3. For local HTTP on localhost, use `secure: false` and `sameSite: "lax"` in the [cookie configuration](backend/config/utils.js) for development only. Keep the deployed HTTPS settings intact.
 
-## Daily reminders
+</details>
 
-The [reminder script](backend/scripts/reminders.mjs) checks activity using India time. It records a daily claim to prevent duplicate sends and retries temporary failures with backoff.
-
-### Reminder workflow
-
-```mermaid
-flowchart TD
-    Start["GitHub Actions"] --> Preview["Preview eligible accounts"]
-    Preview --> Live{"Scheduled run and sending enabled?"}
-    Live -->|No| Stop["End after preview"]
-    Live -->|Yes| Check{"Approved, opted in and no entry today?"}
-    Check -->|No| Skip["Skip account"]
-    Check -->|Yes| Claim{"Atomic daily claim succeeded?"}
-    Claim -->|No| Skip
-    Claim -->|Yes| Send["Send via Resend with a daily idempotency key"]
-    Send --> Result{"Accepted after any retries?"}
-    Result -->|Yes| Record["Save acceptance and message ID"]
-    Result -->|No| Fail["Record failure"]
-```
-
-The live job checks each account again after the preview. The atomic claim prevents overlapping runs from sending twice. Resend acceptance confirms submission. Delivery is tracked separately.
+<details>
+<summary>Configure and test email reminders</summary>
 
 | GitHub Actions setting | Purpose |
 | --- | --- |
@@ -138,8 +147,6 @@ The live job checks each account again after the preview. The atomic claim preve
 | Secret `REMINDER_FROM` | Sender address authorised by Resend |
 | Variable `WHISPR_REMINDERS_ENABLED` | Set to `true` to enable scheduled sending |
 
-The schedule targets **8 PM IST daily** (14:30 UTC). Manual workflow runs and pushes to the reminder script on `main` only preview eligibility. A successful preview sends no email. Check Resend for delivery status after a live run.
-
 To test locally, set the two reminder database settings in `backend/.env` and run these commands from `backend/`.
 
 ~~~sh
@@ -147,7 +154,10 @@ node --test scripts/reminders.test.mjs
 node --env-file=.env scripts/reminders.mjs
 ~~~
 
-## Reproduce the benchmarks
+</details>
+
+<details>
+<summary>Reproduce the benchmarks</summary>
 
 Run from `backend/`. The [media benchmark](backend/scripts/benchmark-media.mjs) uses simulated uploads by default.
 
@@ -160,3 +170,5 @@ For the [Atlas benchmark](backend/scripts/atlas-benchmark.mjs), put `WHISPR_BENC
 ~~~sh
 node --env-file=.env scripts/atlas-benchmark.mjs 100000 --run
 ~~~
+
+</details>
