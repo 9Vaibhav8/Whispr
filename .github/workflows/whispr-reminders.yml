@@ -1,6 +1,9 @@
 name: Whispr daily reminders
 
 on:
+  push:
+    branches: [main]
+    paths: [backend/scripts/reminders.mjs] # Preview only
   schedule:
     - cron: '30 14 * * *' # 20:00 India time
   workflow_dispatch: {} # Always a preview, even when scheduled delivery is enabled.

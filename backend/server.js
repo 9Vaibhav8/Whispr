@@ -1,3 +1,5 @@
+import authMiddleware from './middleware/authMiddleware.js';
+import { reminderPreference } from './controllers/reminderPreference.js';
 import express from 'express';
 import dotenv from 'dotenv';
 import cookieParser from "cookie-parser";
@@ -44,6 +46,7 @@ app.use((req, res, next) => {
 app.use('/api/diary',  diaryRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/upload', router);
+app.route('/api/reminders').all(authMiddleware).get(reminderPreference).put(reminderPreference);
 // Add error handling middleware (after routes):
 app.use((err, req, res, next) => {
   console.error(`MOBILE_ERROR: ${err.stack}`);

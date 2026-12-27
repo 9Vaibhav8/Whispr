@@ -26,6 +26,27 @@ export const getDiaryEntries = async (req, res) => {
   try {
     const userId = req.user.id;
 
+    // Keep the original array response for older clients.
+    if (req.query.limit !== undefined || req.query.before !== undefined) {
+      const { limit = '20', before } = req.query;
+      if (typeof limit !== 'string' || !/^(?:[1-9]|[1-4]\d|50)$/.test(limit))
+        return res.status(400).json({ error: 'Expected limit between 1 and 50' });
+      const filter = { user: userId };
+      if (before !== undefined) {
+        const match = typeof before === 'string' && /^(-?\d{1,16}):([a-f0-9]{24})$/.exec(before);
+        if (!match || !Number.isFinite(new Date(Number(match[1])).getTime()))
+          return res.status(400).json({ error: 'Invalid cursor' });
+        const date = new Date(Number(match[1]));
+        filter.$or = [{ date: { $lt: date } }, { date, _id: { $lt: match[2] } }];
+      }
+      const entries = await Diary.find(filter).sort({ date: -1, _id: -1 })
+        .limit(Number(limit) + 1).lean();
+      const more = entries.length > Number(limit);
+      if (more) entries.pop();
+      const last = entries.at(-1);
+      const next = more ? last.date.getTime() + ':' + last._id : null;
+      return res.json({ entries, next });
+    }
     const entries = await Diary.find({ user: userId })
       .populate('user', 'username email') // Populate user details
       .populate('images.uploadedBy', 'username'); // Populate image uploader
@@ -94,15 +115,13 @@ export const entrybyDate = async (req, res) => {
   }
 
   try {
+    const start = new Date(date + 'T00:00:00.000Z');
+    if (!Number.isFinite(start.getTime()) || start.toISOString().slice(0, 10) !== date)
+      return res.status(400).json({ error: 'Invalid calendar date' });
+    const end = new Date(start.getTime() + 86400000);
     const entries = await Diary.find({
-      user: userId,
-      $expr: {
-        $eq: [
-          { $dateToString: { format: "%Y-%m-%d", date: "$date", timezone: "UTC" } },
-          date
-        ]
-      }
-    }).sort({ date: -1 });
+      user: userId, date: { $gte: start, $lt: end }
+    }).sort({ date: -1, _id: -1 });
 
     res.json(entries);
   } catch (err) {
