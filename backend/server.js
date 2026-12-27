@@ -1,3 +1,4 @@
+import { createChatLimit } from './middleware/chatLimit.mjs';
 import authMiddleware from './middleware/authMiddleware.js';
 import { reminderPreference } from './controllers/reminderPreference.js';
 import express from 'express';
@@ -60,7 +61,7 @@ app.use((err, req, res, next) => {
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash" });
 
-app.post('/api/chat', async (req, res) => {
+app.post('/api/chat', authMiddleware, createChatLimit(), async (req, res) => {
   try {
     const { prompt } = req.body;
     if (!prompt || typeof prompt !== "string") {
