@@ -42,7 +42,7 @@ function Chatbot() {
   }, [isOpen, hasShownWelcome]);
 
   const handleSend = async () => {
-    if (!userInput.trim()) return;
+    if (isTyping || !userInput.trim()) return;
 
     const newMessage = { role: "user", content: userInput, timestamp: new Date() };
     const newChat = [...chat, newMessage];
@@ -53,11 +53,22 @@ function Chatbot() {
     try {
       const response = await fetch("https://whispr-backend-cgh7.onrender.com/api/chat", {
         method: "POST",
+        credentials: "include",
         headers: {
           "Content-Type": "application/json"
         },
         body: JSON.stringify({ prompt: userInput })
       });
+
+      if ([401, 403, 429].includes(response.status)) {
+        let content = "Please sign in again to chat.";
+        if (response.status === 429) {
+          const { retryAfter } = await response.json();
+          content = `Chat limit reached. Try again in ${retryAfter} seconds.`;
+        }
+        setChat([...newChat, { role: "assistant", content, timestamp: new Date() }]);
+        return;
+      }
 
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
