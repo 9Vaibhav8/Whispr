@@ -1,30 +1,97 @@
-# 📝 Whispr – A Secure Digital Diary
+# Whispr
 
-Whispr is a modern, mood-aware digital diary app built with the MERN stack. It allows users to document their daily lives, track emotional states, and relive memories – all with a sleek, intuitive UI, secure authentication, and an integrated AI chatbot that acts like your personal reflection buddy.
- 🚀 Live Links
-- Frontend: [https://whispr-frontend-u1do.onrender.com](https://whispr-frontend-u1do.onrender.com)
+[Open Whispr](https://whispr-frontend-u1do.onrender.com) · [Reminder workflow](.github/workflows/whispr-reminders.yml) · [Benchmarks](#benchmarks)
 
+Whispr is a digital diary for writing about your day, attaching photos and tracking your mood. Pick a date on the calendar to revisit an entry, browse older entries in Chronicles, or ask the Gemini chatbot for a reflection prompt.
 
-📌 Features
-- 📖 Write and view daily diary entries
-- 📅 Navigate entries using an interactive calendar
-- 😊 Track moods per entry for emotional insights
-- 💬 Chatbot integration using GeminiAI – talk to Whispr like a personal journaling assistant
-- 🔐 Secure user authentication with JWT stored in HttpOnly cookies
-- ☁️ Deployed on Render with real-time updates
+## How it works
 
- 🛠 Tech Stack
-- Frontend: React.js, Tailwind CSS, Recharts
-- Backend: Node.js, Express.js
-- Database: MongoDB
-- Image Storage - CLoudinary
-- Authentication: JWT, Cookies
-- Deployment: Render
+- **Diary access.** Express verifies a JWT from an HttpOnly cookie. Diary queries use the signed-in user's ID, and updates and deletions check ownership.
+- **Calendar search.** A compound MongoDB index on user, date and document ID supports date-range queries and newest-first browsing.
+- **Chronicles.** The first page contains up to 20 entries. The date and ID of the last entry form a cursor so entries with identical timestamps have a stable order.
+- **Photos.** Cloudinary stores the images. MongoDB stores their URLs and public IDs alongside each entry.
+- **Reminders.** Users can opt in through Chronicles. A daily GitHub Actions job checks approved accounts and skips anyone who already wrote that day.
 
+## Benchmarks
 
-Frontend
-cd client
+These measurements come from synthetic datasets. They measure different parts of the application.
+
+| Measurement | Before | After | Reduction |
+| --- | ---: | ---: | ---: |
+| Mean date lookup time on Atlas, 100,000 entries | 139.61 ms | 57.99 ms | 58% |
+| Initial JSON size, 100 entries available | 58,691 bytes | 10,571 bytes | 82% |
+
+The date lookup switched from formatting dates as strings to querying an indexed UTC date range. Timing includes the client round trip to Atlas and excludes the HTTP route.
+
+The payload test compared all 100 entries with the first 20 using simulated database results. It verified that fetching all five pages returned the same entries in order. The reduction applies only to the initial response.
+
+## Development setup
+
+Use Node.js 22, npm, a development MongoDB database, Cloudinary credentials and a Gemini API key.
+
+~~~sh
+git clone https://github.com/9Vaibhav8/Whispr.git
+cd Whispr/backend
+npm install
+~~~
+
+Create a private `backend/.env` file. Replace these placeholders with development values and keep the file out of Git.
+
+~~~dotenv
+PORT=5000
+MONGODB_URI=mongodb://127.0.0.1:27017/whispr_dev
+JWT_SECRET=replace_with_a_random_secret
+GEMINI_API_KEY=replace_me
+CLOUDINARY_CLOUD_NAME=replace_me
+CLOUDINARY_API_KEY=replace_me
+CLOUDINARY_API_SECRET=replace_me
+~~~
+
+Start Express from `backend/` with `npm run dev`. In another terminal, start React and Vite from the repository root.
+
+~~~sh
+cd frontend
 npm install
 npm run dev
+~~~
 
+**Before signing in locally**, point the frontend at your development server. The checked-in configuration targets Render.
 
+1. Search `frontend/src` for `https://whispr-backend-cgh7.onrender.com` and replace it locally with `http://localhost:5000`, including direct fetch calls and the [Axios client](frontend/src/api/axios.js).
+2. Set the CORS origin in [server.js](backend/server.js) to the exact Vite origin, typically `http://localhost:5173`.
+3. For local HTTP on localhost, use `secure: false` and `sameSite: "lax"` in the [cookie configuration](backend/config/utils.js) for development only. Keep the deployed HTTPS settings intact.
+
+## Daily reminders
+
+The [reminder script](backend/scripts/reminders.mjs) checks activity using India time. It records a daily claim to prevent duplicate sends and retries temporary failures with backoff.
+
+| GitHub Actions setting | Purpose |
+| --- | --- |
+| Secret `REMINDER_MONGO_URI` | Connection to the Whispr database |
+| Secret `REMINDER_USER_IDS` | Approved MongoDB user IDs |
+| Secret `RESEND_API_KEY` | Resend sending credential |
+| Secret `REMINDER_FROM` | Sender address authorised by Resend |
+| Variable `WHISPR_REMINDERS_ENABLED` | Set to `true` to enable scheduled sending |
+
+The schedule targets **8 PM IST daily** (14:30 UTC). Manual workflow runs and pushes to the reminder script on `main` only preview eligibility. A successful preview sends no email. Check Resend for delivery status after a live run.
+
+To test locally, set the two reminder database settings in `backend/.env` and run these commands from `backend/`.
+
+~~~sh
+node --test scripts/reminders.test.mjs
+node --env-file=.env scripts/reminders.mjs
+~~~
+
+## Reproduce the benchmarks
+
+Run from `backend/`. The [media benchmark](backend/scripts/benchmark-media.mjs) uses simulated uploads by default.
+
+~~~sh
+node scripts/benchmark-media.mjs
+~~~
+
+For the [Atlas benchmark](backend/scripts/atlas-benchmark.mjs), put `WHISPR_BENCH_URI` in `backend/.env`. Use a dedicated account with read/write access only to `whispr_benchmark`. The live test inserts synthetic records, creates an index and removes its temporary collections by default.
+
+~~~sh
+node --env-file=.env scripts/atlas-benchmark.mjs 100000 --run
+~~~
