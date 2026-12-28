@@ -18,9 +18,10 @@ const DiaryChronicles = () => {
   const [isImageModalOpen, setIsImageModalOpen] = useState(false);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
 
-  useEffect(() => {
-    fetchDiaryEntries();
-  }, []);
+ useEffect(() => {
+  fetchDiaryEntries();
+  fetchReminderPreferences();
+}, []);
 
   useEffect(() => {
     if (isImageModalOpen) {
