@@ -17,9 +17,15 @@ const DiaryChronicles = () => {
   const [selectedImage, setSelectedImage] = useState(null);
   const [isImageModalOpen, setIsImageModalOpen] = useState(false);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
-   useEffect(() => {
+  const [prefs, setPrefs] = useState(null);
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+  const controller = new AbortController();
+
   fetchDiaryEntries();
-  fetchReminderPreferences();
+  fetchReminderPreferences(controller.signal);
+
+  return () => controller.abort();
 }, []);
 
   useEffect(() => {
@@ -52,6 +58,23 @@ const DiaryChronicles = () => {
       setLoading(false);
     }
   };
+  const fetchReminderPreferences = async (signal) => {
+  try {
+    const { data } = await axios.get(
+      'https://whispr-backend-cgh7.onrender.com/api/reminders',
+      {
+        withCredentials: true,
+        signal,
+      }
+    );
+
+    setPrefs(data);
+  } catch (err) {
+    if (!signal.aborted) {
+      setNotice('Could not load reminder settings. Refresh to retry.');
+    }
+  }
+};
 
   const formatDate = (dateString) => {
     if (!dateString) return 'Unknown date';
@@ -431,7 +454,12 @@ const DiaryChronicles = () => {
         </div>
       </div>
     </div>
-    <ReminderPreference />
+    <ReminderPreference
+  prefs={prefs}
+  setPrefs={setPrefs}
+  notice={notice}
+  setNotice={setNotice}
+/>
   </div>
 
   {/* Bottom glow */}
