@@ -1,21 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import axios from 'axios';
 
-const endpoint = 'https://whispr-backend-cgh7.onrender.com/api/reminders';
+const endpoint =
+  'https://whispr-backend-cgh7.onrender.com/api/reminders';
 
-export default function ReminderPreference() {
-  const [prefs, setPrefs] = useState(null);
+export default function ReminderPreference({
+  prefs,
+  setPrefs,
+  notice,
+  setNotice,
+}) {
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState('');
-  useEffect(() => {
-    const controller = new AbortController();
-    axios.get(endpoint, { withCredentials: true, signal: controller.signal })
-      .then(({ data }) => setPrefs(data))
-      .catch(() => {
-        if (!controller.signal.aborted) setNotice('Could not load reminder settings. Refresh to retry.');
-      });
-    return () => controller.abort();
-  }, []);
 
   async function change() {
     setSaving(true);
